@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>محيط حاتم العملاق - النسخة النهائية 🌊</title>
+    <title>محيط حاتم - نسخة الخريطة العملاقة 🗺️</title>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <style>
         body { margin: 0; overflow: hidden; background: #000428; font-family: 'Segoe UI', Arial; touch-action: none; color: white; }
@@ -11,53 +11,51 @@
         #setup { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; text-align: center; }
         .btn { background: linear-gradient(45deg, #ffcc00, #ff9500); border: none; color: black; padding: 15px 40px; border-radius: 12px; font-weight: bold; cursor: pointer; font-size: 18px; box-shadow: 0 5px 15px rgba(255,204,0,0.4); }
         #ui { position: absolute; top: 15px; left: 15px; pointer-events: none; background: rgba(0,0,0,0.7); padding: 15px; border-radius: 15px; border-left: 5px solid #ffcc00; backdrop-filter: blur(5px); }
-        #player-count { color: #00ffcc; font-weight: bold; }
         input { padding: 12px; border-radius: 8px; border: 2px solid #ffcc00; background: #000; color: #fff; text-align: center; margin-bottom: 15px; width: 200px; }
+        /* استايل الخريطة المصغرة */
+        #minimap { position: absolute; bottom: 20px; right: 20px; width: 150px; height: 150px; background: rgba(0,0,0,0.5); border: 2px solid #ffcc00; border-radius: 10px; overflow: hidden; }
     </style>
 </head>
 <body>
 
     <div id="setup">
         <h1 style="color:#ffcc00; font-size: 35px;">محيط حاتم 🌊</h1>
-        <p>اكتب اسم الغرفة للعب مع أصدقائك</p>
+        <p>ادخل الغرفة والعب مع أصحابك على الخريطة</p>
         <input type="text" id="room-name" value="hatem77">
-        <button class="btn" onclick="initGame()">دخول المحيط العملاق</button>
+        <button class="btn" onclick="initGame()">دخول المحيط</button>
     </div>
 
     <div id="ui">
         <b style="color:#ffcc00;">لوحة تحكم حازم</b><br>
-        المتصلين الآن: <span id="player-count">1</span><br>
-        المستوى: <span id="lvl">1</span> | النمو: <span id="score">0</span>%<br>
+        المتصلين: <span id="player-count">1</span><br>
+        المستوى: <span id="lvl">1</span><br>
         الموقع: <span id="pos">0, 0</span>
     </div>
 
+    <canvas id="minimap" width="150" height="150"></canvas>
     <canvas id="gameCanvas"></canvas>
 
 <script>
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+    const mCanvas = document.getElementById('minimap');
+    const mCtx = mCanvas.getContext('2d');
+    
     let width, height, peer, conn, connections = [], isHost = false;
     let fishes = [], bubbles = [], otherPlayers = {};
-    
-    // إعدادات العالم العملاق
     const WORLD_SIZE = 10000;
     let camera = { x: 0, y: 0 };
 
-    // بيانات اللاعب (حاتم)
-    let me = { 
-        id: '', x: WORLD_SIZE/2, y: WORLD_SIZE/2, r: 30, angle: 0, 
-        hue: Math.random()*360, score: 0, lvl: 1, speed: 10 
-    };
+    let me = { id: '', x: WORLD_SIZE/2, y: WORLD_SIZE/2, r: 30, angle: 0, hue: Math.random()*360, score: 0, lvl: 1, speed: 10 };
 
     function resize() { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; }
     window.addEventListener('resize', resize); resize();
 
-    // توزيع فقاعات وطعام في أنحاء العالم
-    for(let i=0; i<400; i++) bubbles.push({x: Math.random()*WORLD_SIZE, y: Math.random()*WORLD_SIZE, r: Math.random()*3+1});
+    for(let i=0; i<300; i++) bubbles.push({x: Math.random()*WORLD_SIZE, y: Math.random()*WORLD_SIZE, r: Math.random()*2+1});
 
     function initGame() {
         const room = document.getElementById('room-name').value || "hatem77";
-        peer = new Peer(room + "_hatem_final");
+        peer = new Peer(room + "_hatem_map");
         peer.on('open', id => { isHost = true; me.id = id; start(); });
         peer.on('error', err => { if(err.type==='id-taken') { isHost=false; connectAsPlayer(room); } });
         peer.on('connection', c => { connections.push(c); setupListener(c); });
@@ -65,122 +63,88 @@
 
     function connectAsPlayer(room) {
         peer = new Peer();
-        peer.on('open', id => { me.id = id; conn = peer.connect(room + "_hatem_final"); setupListener(conn); start(); });
+        peer.on('open', id => { me.id = id; conn = peer.connect(room + "_hatem_map"); setupListener(conn); start(); });
     }
 
     function setupListener(c) {
         c.on('open', () => document.getElementById('setup').style.display = 'none');
         c.on('data', data => {
-            if(data.type === 'sync') { 
-                fishes = data.f; 
-                otherPlayers = data.p; 
-                document.getElementById('player-count').innerText = Object.keys(otherPlayers).length;
-            }
+            if(data.type === 'sync') { fishes = data.f; otherPlayers = data.p; document.getElementById('player-count').innerText = Object.keys(otherPlayers).length; }
             if(data.type === 'upd' && isHost) otherPlayers[data.id] = data;
         });
     }
 
-    // دالة رسم السمكة بالجرافيك المطور
-    function drawFishGraphic(p) {
-        let screenX = p.x - camera.x;
-        let screenY = p.y - camera.y;
-
-        // تحسين الأداء: لا ترسم ما هو خارج الشاشة
-        if(screenX < -150 || screenX > width+150 || screenY < -150 || screenY > height+150) return;
-
+    function drawFish(p) {
+        let sx = p.x - camera.x; let sy = p.y - camera.y;
+        if(sx < -100 || sx > width+100 || sy < -100 || sy > height+100) return;
         ctx.save();
-        ctx.translate(screenX, screenY);
-        ctx.rotate(p.angle);
-        
-        const mainColor = `hsl(${p.hue}, 80%, 50%)`;
-        
-        // الجسم (شكل انسيابي)
-        ctx.fillStyle = mainColor;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, p.r, p.r * 0.7, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // الذيل المروحي
-        ctx.beginPath();
-        ctx.moveTo(-p.r * 0.5, 0);
-        ctx.quadraticCurveTo(-p.r * 1.5, -p.r, -p.r * 1.3, 0);
-        ctx.quadraticCurveTo(-p.r * 1.5, p.r, -p.r * 0.5, 0);
-        ctx.fill();
-
-        // العين
-        ctx.fillStyle = "white";
-        ctx.beginPath(); ctx.arc(p.r * 0.6, -p.r * 0.2, p.r * 0.2, 0, 7); ctx.fill();
-        ctx.fillStyle = "black";
-        ctx.beginPath(); ctx.arc(p.r * 0.7, -p.r * 0.2, p.r * 0.1, 0, 7); ctx.fill();
-
+        ctx.translate(sx, sy); ctx.rotate(p.angle);
+        ctx.fillStyle = `hsl(${p.hue}, 80%, 50%)`;
+        ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r*0.7, 0, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-p.r*0.5, 0); ctx.lineTo(-p.r*1.4, -p.r*0.7); ctx.lineTo(-p.r*1.4, p.r*0.7); ctx.fill();
+        ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(p.r*0.6, -p.r*0.2, p.r*0.18, 0, 7); ctx.fill();
         ctx.restore();
+    }
+
+    function drawMiniMap() {
+        mCtx.clearRect(0,0, 150, 150);
+        const scale = 150 / WORLD_SIZE;
+        
+        // رسم اللاعبين الآخرين (نقط حمراء)
+        mCtx.fillStyle = "red";
+        for(let id in otherPlayers) {
+            let p = otherPlayers[id];
+            mCtx.beginPath(); mCtx.arc(p.x * scale, p.y * scale, 2, 0, 7); mCtx.fill();
+        }
+        
+        // رسم مكانك (نقطة بيضاء تومض)
+        mCtx.fillStyle = "white";
+        if(Math.floor(Date.now()/500) % 2 === 0) {
+            mCtx.beginPath(); mCtx.arc(me.x * scale, me.y * scale, 4, 0, 7); mCtx.fill();
+        }
     }
 
     function start() { document.getElementById('setup').style.display = 'none'; loop(); }
 
     function loop() {
-        // تنظيف الشاشة بخلفية المحيط
-        ctx.fillStyle = "#000428";
-        ctx.fillRect(0,0, width, height);
+        ctx.fillStyle = "#000428"; ctx.fillRect(0,0, width, height);
+        camera.x = me.x - width/2; camera.y = me.y - height/2;
 
-        // تحديث الكاميرا لتتبع حازم دائماً
-        camera.x = me.x - width/2;
-        camera.y = me.y - height/2;
+        ctx.fillStyle = "rgba(255,255,255,0.1)";
+        bubbles.forEach(b => { ctx.beginPath(); ctx.arc(b.x - camera.x, b.y - camera.y, b.r, 0, 7); ctx.fill(); });
 
-        // رسم الفقاعات في الخلفية
-        ctx.fillStyle = "rgba(255,255,255,0.15)";
-        bubbles.forEach(b => {
-            ctx.beginPath(); ctx.arc(b.x - camera.x, b.y - camera.y, b.r, 0, 7); ctx.fill();
-        });
-
-        // إدارة البيانات الجماعية
         if(isHost) {
-            if(fishes.length < 120) fishes.push({x: Math.random()*WORLD_SIZE, y: Math.random()*WORLD_SIZE, r: 8});
+            if(fishes.length < 100) fishes.push({x: Math.random()*WORLD_SIZE, y: Math.random()*WORLD_SIZE, r: 8});
             connections.forEach(c => c.send({type: 'sync', f: fishes, p: {...otherPlayers, [me.id]: me}}));
         } else if(conn && conn.open) {
             conn.send({type: 'upd', id: me.id, x: me.x, y: me.y, r: me.r, angle: me.angle, hue: me.hue});
         }
 
-        // رسم الطعام وفحص الأكل
         fishes.forEach((f, i) => {
-            ctx.fillStyle = "#00ffcc";
-            ctx.beginPath(); ctx.arc(f.x - camera.x, f.y - camera.y, f.r, 0, 7); ctx.fill();
-            if(Math.hypot(me.x-f.x, me.y-f.y) < me.r) {
-                if(isHost) fishes.splice(i, 1);
-                me.score += 5; me.r += 0.2;
-                document.getElementById('score').innerText = Math.floor(me.score % 100);
-            }
+            ctx.fillStyle = "#00ffcc"; ctx.beginPath(); ctx.arc(f.x - camera.x, f.y - camera.y, f.r, 0, 7); ctx.fill();
+            if(Math.hypot(me.x-f.x, me.y-f.y) < me.r) { if(isHost) fishes.splice(i, 1); me.score += 5; me.r += 0.15; }
         });
 
-        // رسم اللاعبين الآخرين ثم رسم حازم
-        for(let id in otherPlayers) if(id !== me.id) drawFishGraphic(otherPlayers[id]);
-        drawFishGraphic(me);
+        for(let id in otherPlayers) if(id !== me.id) drawFish(otherPlayers[id]);
+        drawFish(me);
+        drawMiniMap();
 
         document.getElementById('pos').innerText = `${Math.floor(me.x)}, ${Math.floor(me.y)}`;
         requestAnimationFrame(loop);
     }
 
-    // نظام تحكم سريع جداً للموبايل والكمبيوتر
-    const handleMove = e => {
+    const handleInput = e => {
         let cx = e.touches ? e.touches[0].clientX : e.clientX;
         let cy = e.touches ? e.touches[0].clientY : e.clientY;
-        
-        // حساب الزاوية بناءً على مركز الشاشة
         me.angle = Math.atan2(cy - height/2, cx - width/2);
-        
-        // انطلاق السمكة بسرعة ثابتة
         me.x += Math.cos(me.angle) * me.speed;
         me.y += Math.sin(me.angle) * me.speed;
-
-        // حماية الحدود
         me.x = Math.max(0, Math.min(WORLD_SIZE, me.x));
         me.y = Math.max(0, Math.min(WORLD_SIZE, me.y));
-        
         if(e.cancelable) e.preventDefault();
     };
-
-    window.addEventListener('touchmove', handleMove, {passive: false});
-    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('touchmove', handleInput, {passive: false});
+    window.addEventListener('mousemove', handleInput);
 
 </script>
 </body>
