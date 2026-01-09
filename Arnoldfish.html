@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>محيط حاتم - منطقة التدريب 🏋️‍♂️</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #001a33; font-family: 'Segoe UI', Arial; touch-action: none; color: white; }
+        canvas { display: block; background: radial-gradient(circle at center, #005c97 0%, #000428 100%); }
+        #setup { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; }
+        .btn { background: linear-gradient(45deg, #ffcc00, #ff9500); border: none; color: black; padding: 15px 40px; border-radius: 12px; font-weight: bold; cursor: pointer; font-size: 18px; }
+        #ui { position: absolute; top: 15px; left: 15px; pointer-events: none; background: rgba(0,0,0,0.6); padding: 15px; border-radius: 15px; border-left: 5px solid #ffcc00; backdrop-filter: blur(5px); min-width: 150px; }
+        .stat-bar { height: 5px; background: #444; margin-top: 5px; border-radius: 3px; overflow: hidden; }
+        .stat-fill { height: 100%; background: #00ffcc; width: 0%; transition: width 0.3s; }
+    </style>
+</head>
+<body>
+
+    <div id="setup">
+        <h1 style="color:#ffcc00; font-size: 40px;">محيط حاتم المطوّر 🌊</h1>
+        <p>تدرب، ارفع مستواك، وسيطر على المحيط</p>
+        <button class="btn" onclick="initGame()">دخول المحيط والتدريب</button>
+    </div>
+
+    <div id="ui">
+        <b style="color:#ffcc00;">إحصائيات حاتم</b><br>
+        المستوى: <span id="lvl">1</span><br>
+        السرعة: <div class="stat-bar"><div id="speed-fill" class="stat-fill"></div></div>
+        القوة: <div class="stat-bar"><div id="power-fill" class="stat-fill"></div></div>
+        <hr style="border: 0; border-top: 1px solid #555; margin: 10px 0;">
+        النمو: <span id="score">0</span>%
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let width, height, peer, conn, connections = [], isHost = false;
+    let fishes = [], bubbles = [], otherPlayers = {};
+
+    // سمات اللاعب المتغيرة
+    let me = { 
+        id: '', x: 0, y: 0, r: 25, angle: 0, hue: Math.random()*360, 
+        score: 0, lvl: 1, 
+        speedAttr: 0.05, // سرعة الحركة
+        powerAttr: 0,    // قوة الدرع
+        isTraining: false
+    };
+
+    function resize() { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize); resize();
+
+    function initGame() {
+        const room = "hatem77"; // اسم الغرفة الافتراضي
+        peer = new Peer(room + "_hatem_train");
+        peer.on('open', id => { isHost = true; me.id = id; start(); });
+        peer.on('error', err => { if(err.type==='id-taken') { isHost=false; connectAsPlayer(room); } });
+        peer.on('connection', c => { connections.push(c); setupListener(c); });
+    }
+
+    function connectAsPlayer(room) {
+        peer = new Peer();
+        peer.on('open', id => { me.id = id; conn = peer.connect(room + "_hatem_train"); setupListener(conn); start(); });
+    }
+
+    function setupListener(c) {
+        c.on('open', () => document.getElementById('setup').style.display = 'none');
+        c.on('data', data => {
+            if(data.type === 'sync') { fishes = data.f; otherPlayers = data.p; }
+            if(data.type === 'upd' && isHost) otherPlayers[data.id] = data;
+        });
+    }
+
+    function drawGym() {
+        // رسم منطقة التدريب في المنتصف
+        const gymX = width/2, gymY = height/2, gymR = 150;
+        let pulse = Math.sin(Date.now() * 0.005) * 20;
+        
+        let grad = ctx.createRadialGradient(gymX, gymY, 50, gymX, gymY, gymR + pulse);
+        grad.addColorStop(0, 'rgba(255, 204, 0, 0.2)');
+        grad.addColorStop(1, 'rgba(255, 204, 0, 0)');
+        
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(gymX, gymY, gymR + pulse, 0, Math.PI*2); ctx.fill();
+        
+        ctx.strokeStyle = '#ffcc00';
+        ctx.setLineDash([10, 10]);
+        ctx.beginPath(); ctx.arc(gymX, gymY, gymR, 0, Math.PI*2); ctx.stroke();
+        ctx.setLineDash([]);
+        
+        ctx.fillStyle = "#ffcc00";
+        ctx.font = "bold 16px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("منطقة التدريب 🏋️", gymX, gymY - gymR - 20);
+
+        // فحص إذا كان اللاعب داخل المنطقة
+        let dist = Math.hypot(me.x - gymX, me.y - gymY);
+        if(dist < gymR) {
+            me.isTraining = true;
+            trainPlayer();
+        } else {
+            me.isTraining = false;
+        }
+    }
+
+    function trainPlayer() {
+        // زيادة السمات ببطء أثناء التدريب
+        if(me.speedAttr < 0.15) {
+            me.speedAttr += 0.0001;
+            document.getElementById('speed-fill').style.width = ((me.speedAttr - 0.05) / 0.1 * 100) + "%";
+        }
+        if(me.powerAttr < 100) {
+            me.powerAttr += 0.05;
+            document.getElementById('power-fill').style.width = me.powerAttr + "%";
+        }
+    }
+
+    function drawFish(p) {
+        ctx.save();
+        ctx.translate(p.x, p.y); ctx.rotate(p.angle);
+        const col = `hsl(${p.hue}, 80%, 50%)`;
+        
+        // الجسم الجرافيك
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r*0.7, 0, 0, Math.PI*2); ctx.fill();
+        // الذيل
+        ctx.beginPath(); ctx.moveTo(-p.r*0.5, 0); ctx.lineTo(-p.r*1.4, -p.r*0.6); ctx.lineTo(-p.r*1.4, p.r*0.6); ctx.fill();
+        // العين
+        ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(p.r*0.6, -p.r*0.2, p.r*0.15, 0, 7); ctx.fill();
+        
+        // تأثير التدريب (هالة حول السمكة)
+        if(p.isTraining) {
+            ctx.strokeStyle = "#ffcc00"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, 0, p.r + 5, 0, Math.PI*2); ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    function start() { document.getElementById('setup').style.display = 'none'; loop(); }
+
+    function loop() {
+        ctx.clearRect(0, 0, width, height);
+        drawGym();
+
+        if(isHost) {
+            if(fishes.length < 15) fishes.push({x: Math.random()*width, y: Math.random()*height, r: 6, vx: Math.random()-0.5, vy: Math.random()-0.5});
+            fishes.forEach(f => { f.x+=f.vx; f.y+=f.vy; if(f.x<0||f.x>width)f.vx*=-1; if(f.y<0||f.y>height)f.vy*=-1; });
+            connections.forEach(c => c.send({type: 'sync', f: fishes, p: {...otherPlayers, [me.id]: me}}));
+        } else if(conn && conn.open) {
+            conn.send({type: 'upd', id: me.id, x: me.x, y: me.y, r: me.r, angle: me.angle, hue: me.hue, isTraining: me.isTraining});
+        }
+
+        fishes.forEach((f, i) => {
+            ctx.fillStyle = "#00ffcc"; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
+            if(Math.hypot(me.x-f.x, me.y-f.y) < me.r) {
+                if(isHost) fishes.splice(i, 1);
+                me.score += 10; me.r += 0.3;
+                document.getElementById('score').innerText = Math.floor(me.score % 100);
+            }
+        });
+
+        for(let id in otherPlayers) if(id !== me.id) drawFish(otherPlayers[id]);
+        drawFish(me);
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('mousemove', e => {
+        me.angle = Math.atan2(e.clientY - me.y, e.clientX - me.x);
+        me.x += (e.clientX - me.x) * me.speedAttr; // السرعة تعتمد على التدريب
+        me.y += (e.clientY - me.y) * me.speedAttr;
+    });
+</script>
+</body>
+</html>
